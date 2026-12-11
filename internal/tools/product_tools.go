@@ -7,8 +7,10 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/datumbridge/magento-mcp/internal/magento"
 	"github.com/datumbridge/magento-mcp/internal/mcp"
@@ -108,6 +110,36 @@ func registerProductTools(add toolAdder) {
 		}),
 		[]string{"sku"},
 		handleMagentoGetRelatedProducts,
+	)
+
+	add(
+		"magento_set_special_price",
+		"Set, schedule or clear a product's special (sale) price by SKU. Reads the current special price first and always returns it, so the caller can undo the change.",
+		baseProps(map[string]interface{}{
+			"sku":               map[string]interface{}{"type": "string", "description": "Product SKU"},
+			"special_price":     map[string]interface{}{"type": "number", "description": "New special (sale) price"},
+			"special_from_date": map[string]interface{}{"type": "string", "description": "Special price start date YYYY-MM-DD"},
+			"special_to_date":   map[string]interface{}{"type": "string", "description": "Special price end date YYYY-MM-DD"},
+			"clear":             map[string]interface{}{"type": "boolean", "description": "Set true to clear the current special price and its date range instead of setting a new one"},
+		}),
+		[]string{"sku"},
+		handleMagentoSetSpecialPrice,
+	)
+
+	add(
+		"magento_bulk_update_price",
+		"Update the price of several products in one call: either an explicit list of {sku, price}, or a list of skus with a percent change applied to each product's current price. Limited to 100 SKUs per call.",
+		baseProps(map[string]interface{}{
+			"items": map[string]interface{}{
+				"type":        "array",
+				"items":       map[string]interface{}{"type": "object"},
+				"description": "Explicit price list: [{\"sku\": \"SKU-A\", \"price\": 100000}, ...]. Takes priority over skus/percent.",
+			},
+			"skus":    map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}, "description": "SKUs to adjust by percent (used together with percent)"},
+			"percent": map[string]interface{}{"type": "number", "description": "Percent change applied to each SKU's current price (negative to decrease, positive to increase); used with skus"},
+		}),
+		nil,
+		handleMagentoBulkUpdatePrice,
 	)
 }
 
@@ -577,6 +609,324 @@ func handleMagentoGetRelatedProducts(args json.RawMessage) map[string]interface{
 		"link_type":   linkType,
 		"items":       items,
 		"total_count": len(items),
+	})
+}
+
+// readSpecialPriceAttrs reads the current special_price, special_from_date and
+// special_to_date custom_attributes of a product object fetched via GET.
+func readSpecialPriceAttrs(prod map[string]interface{}) (price float64, fromDate, toDate string) {
+	cas, ok := prod["custom_attributes"].([]interface{})
+	if !ok {
+		return 0, "", ""
+	}
+	for _, item := range cas {
+		cm, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		switch cm["attribute_code"] {
+		case "special_price":
+			price = toFloat(cm["value"])
+		case "special_from_date":
+			fromDate, _ = cm["value"].(string)
+		case "special_to_date":
+			toDate, _ = cm["value"].(string)
+		}
+	}
+	return price, fromDate, toDate
+}
+
+func handleMagentoSetSpecialPrice(args json.RawMessage) map[string]interface{} {
+	client, m, err := clientFrom(args)
+	if err != nil {
+		return mcp.ToolResultError(err.Error())
+	}
+	sku := strArg(m, "sku")
+	if sku == "" {
+		return mcp.ToolResultError("sku is required")
+	}
+	_, hasSpecialPrice := m["special_price"]
+	clear := boolArg(m, "clear", false)
+	if !hasSpecialPrice && !clear {
+		return mcp.ToolResultError("special_price or clear is required")
+	}
+
+	c, cancel := ctx()
+	defer cancel()
+
+	data, _, err := client.Request(c, http.MethodGet, "/products/"+url.PathEscape(sku), url.Values{}, nil)
+	if err != nil {
+		return mcp.ToolResultError(err.Error())
+	}
+	var prod map[string]interface{}
+	if err := json.Unmarshal(data, &prod); err != nil {
+		return mcp.ToolResultError("failed to parse current product: " + err.Error())
+	}
+	oldPrice, oldFromDate, oldToDate := readSpecialPriceAttrs(prod)
+	basePrice := toFloat(prod["price"])
+
+	customAttrs := []map[string]interface{}{}
+	var newPrice float64
+	var newFromDate, newToDate string
+
+	if clear {
+		customAttrs = append(customAttrs,
+			map[string]interface{}{"attribute_code": "special_price", "value": ""},
+			map[string]interface{}{"attribute_code": "special_from_date", "value": ""},
+			map[string]interface{}{"attribute_code": "special_to_date", "value": ""},
+		)
+	} else {
+		newPrice = floatArg(m, "special_price", 0)
+		customAttrs = append(customAttrs, map[string]interface{}{
+			"attribute_code": "special_price",
+			"value":          fmt.Sprintf("%.2f", newPrice),
+		})
+		if fd := strArg(m, "special_from_date"); fd != "" {
+			newFromDate = fd
+			customAttrs = append(customAttrs, map[string]interface{}{"attribute_code": "special_from_date", "value": fd})
+		}
+		if td := strArg(m, "special_to_date"); td != "" {
+			newToDate = td
+			customAttrs = append(customAttrs, map[string]interface{}{"attribute_code": "special_to_date", "value": td})
+		}
+	}
+
+	putData, _, err := client.Request(c, http.MethodPut, "/products/"+url.PathEscape(sku), url.Values{}, map[string]interface{}{
+		"product": map[string]interface{}{
+			"sku":               sku,
+			"custom_attributes": customAttrs,
+		},
+	})
+	if err != nil {
+		return mcp.ToolResultError(err.Error())
+	}
+	_ = putData
+
+	return jsonResult(map[string]interface{}{
+		"sku":                   sku,
+		"price":                 basePrice,
+		"old_special_price":     oldPrice,
+		"old_special_from_date": oldFromDate,
+		"old_special_to_date":   oldToDate,
+		"special_price":         newPrice,
+		"special_from_date":     newFromDate,
+		"special_to_date":       newToDate,
+		"success":               true,
+	})
+}
+
+// bulkPriceWorkerCount reads MAGENTO_IMPORT_CONCURRENCY, matching the worker
+// pool sizing used by the Excel import tools (default 6).
+func bulkPriceWorkerCount() int {
+	workerCount := 6
+	if v := os.Getenv("MAGENTO_IMPORT_CONCURRENCY"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			workerCount = n
+		}
+	}
+	return workerCount
+}
+
+// lookupCurrentPrices GETs the current price of each given SKU in one
+// batch request (searchCriteria filter "sku in [...]"), used before a PUT
+// so the caller can report old_price / support rollback.
+func lookupCurrentPrices(client *magento.Client, skus []string) (map[string]float64, error) {
+	existing := map[string]float64{}
+	if len(skus) == 0 {
+		return existing, nil
+	}
+	checkCtx, cancel := ctx()
+	defer cancel()
+	q := url.Values{}
+	fb := newFilterBuilder(q, len(skus), 1)
+	fb.addIn("sku", skus)
+	data, _, err := client.Request(checkCtx, http.MethodGet, "/products", q, nil)
+	if err != nil {
+		return nil, err
+	}
+	var listResp struct {
+		Items []map[string]interface{} `json:"items"`
+	}
+	if err := json.Unmarshal(data, &listResp); err != nil {
+		return nil, fmt.Errorf("failed to parse current product prices: %w", err)
+	}
+	for _, p := range listResp.Items {
+		s, _ := p["sku"].(string)
+		if s != "" {
+			existing[s] = toFloat(p["price"])
+		}
+	}
+	return existing, nil
+}
+
+type bulkPriceItem struct {
+	sku      string
+	price    float64
+	oldPrice float64 // only set on the skus+percent path, where it is known before the PUT
+	hasOld   bool
+}
+
+type bulkPriceResult struct {
+	sku      string
+	oldPrice float64
+	hasOld   bool
+	newPrice float64
+	err      error
+}
+
+func handleMagentoBulkUpdatePrice(args json.RawMessage) map[string]interface{} {
+	client, m, err := clientFrom(args)
+	if err != nil {
+		return mcp.ToolResultError(err.Error())
+	}
+
+	rawItems := sliceMapArg(m, "items")
+	skus := stringSliceArg(m, "skus")
+	_, hasPercent := m["percent"]
+
+	var items []bulkPriceItem
+	var warnings []string
+
+	if len(rawItems) > 0 {
+		if len(skus) > 0 || hasPercent {
+			warnings = append(warnings, "items was provided; skus/percent were ignored")
+		}
+		var itemSKUs []string
+		itemPrices := map[string]float64{}
+		seen := map[string]bool{}
+		for _, it := range rawItems {
+			sku := strings.TrimSpace(fmt.Sprint(it["sku"]))
+			if sku == "" {
+				continue
+			}
+			if _, hasPrice := it["price"]; !hasPrice {
+				return mcp.ToolResultError(fmt.Sprintf("item for sku '%s' is missing price", sku))
+			}
+			if !seen[sku] {
+				seen[sku] = true
+				itemSKUs = append(itemSKUs, sku)
+			}
+			itemPrices[sku] = toFloat(it["price"])
+		}
+		if len(itemSKUs) == 0 {
+			return mcp.ToolResultError("items must contain at least one {sku, price} entry")
+		}
+		if len(itemSKUs) > 100 {
+			return mcp.ToolResultError("at most 100 skus or items per call")
+		}
+
+		// Look up each SKU's current price before the PUT, same as the
+		// skus+percent path below, so results[] always carries old_price
+		// and bulk price changes can be rolled back regardless of how the
+		// tool was called.
+		existing, lookupErr := lookupCurrentPrices(client, itemSKUs)
+		if lookupErr != nil {
+			return mcp.ToolResultError(lookupErr.Error())
+		}
+		for _, sku := range itemSKUs {
+			item := bulkPriceItem{sku: sku, price: itemPrices[sku]}
+			if oldPrice, found := existing[sku]; found {
+				item.oldPrice = oldPrice
+				item.hasOld = true
+			}
+			items = append(items, item)
+		}
+	} else {
+		if len(skus) == 0 || !hasPercent {
+			return mcp.ToolResultError("items, or skus and percent, are required")
+		}
+		if len(skus) > 100 {
+			return mcp.ToolResultError("at most 100 skus or items per call")
+		}
+		pct := floatArg(m, "percent", 0)
+
+		existing, lookupErr := lookupCurrentPrices(client, skus)
+		if lookupErr != nil {
+			return mcp.ToolResultError(lookupErr.Error())
+		}
+		for _, sku := range skus {
+			oldPrice, found := existing[sku]
+			if !found {
+				items = append(items, bulkPriceItem{sku: sku, price: -1})
+				continue
+			}
+			newPrice := math.Round(oldPrice*(1+pct/100)*100) / 100
+			items = append(items, bulkPriceItem{sku: sku, price: newPrice, oldPrice: oldPrice, hasOld: true})
+		}
+	}
+
+	workerCount := bulkPriceWorkerCount()
+	if workerCount > len(items) {
+		workerCount = len(items)
+	}
+	if workerCount < 1 {
+		workerCount = 1
+	}
+
+	jobs := make(chan bulkPriceItem, len(items))
+	resultsCh := make(chan bulkPriceResult, len(items))
+	var wg sync.WaitGroup
+
+	for w := 0; w < workerCount; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for item := range jobs {
+				if item.price < 0 {
+					resultsCh <- bulkPriceResult{sku: item.sku, err: fmt.Errorf("sku '%s' not found in Magento", item.sku)}
+					continue
+				}
+				reqCtx, cancel := ctx()
+				_, _, putErr := client.Request(reqCtx, http.MethodPut, "/products/"+url.PathEscape(item.sku), url.Values{}, map[string]interface{}{
+					"product": map[string]interface{}{
+						"sku":   item.sku,
+						"price": item.price,
+					},
+				})
+				cancel()
+				if putErr != nil {
+					resultsCh <- bulkPriceResult{sku: item.sku, err: putErr}
+					continue
+				}
+				resultsCh <- bulkPriceResult{sku: item.sku, oldPrice: item.oldPrice, hasOld: item.hasOld, newPrice: item.price}
+			}
+		}()
+	}
+
+	for _, item := range items {
+		jobs <- item
+	}
+	close(jobs)
+	wg.Wait()
+	close(resultsCh)
+
+	var results []map[string]interface{}
+	var failedItems []map[string]interface{}
+	updatedCount := 0
+	for res := range resultsCh {
+		if res.err != nil {
+			failedItems = append(failedItems, map[string]interface{}{"sku": res.sku, "error": res.err.Error()})
+			continue
+		}
+		updatedCount++
+		entry := map[string]interface{}{
+			"sku":       res.sku,
+			"new_price": res.newPrice,
+		}
+		if res.hasOld {
+			entry["old_price"] = res.oldPrice
+		}
+		results = append(results, entry)
+	}
+
+	return jsonResult(map[string]interface{}{
+		"total_items":   len(items),
+		"updated_count": updatedCount,
+		"failed_count":  len(failedItems),
+		"failed_items":  failedItems,
+		"results":       results,
+		"warnings":      warnings,
+		"success":       len(failedItems) == 0,
 	})
 }
 

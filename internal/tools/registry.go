@@ -50,9 +50,14 @@ var toolOutputs = map[string]string{
 	"magento_list_store_views":   "id, code, name, website_id",
 	"magento_list_store_configs": "items",
 	// Promotions
-	"magento_list_sales_rules": "items, total_count",
-	"magento_get_sales_rule":   "rule_id, name, coupon_type, discount_amount",
-	"magento_delete_coupon":    "",
+	"magento_list_sales_rules":  "items, total_count",
+	"magento_get_sales_rule":    "rule_id, name, coupon_type, discount_amount",
+	"magento_delete_coupon":     "",
+	"magento_create_sales_rule": "rule_id, name, is_active, coupon_type, simple_action, discount_amount",
+	"magento_update_sales_rule": "rule_id, name, is_active, coupon_type, simple_action, discount_amount",
+	"magento_generate_coupons":  "coupon_codes, count",
+	"magento_set_special_price": "sku, price, old_special_price, old_special_from_date, old_special_to_date, special_price, special_from_date, special_to_date, success",
+	"magento_bulk_update_price": "total_items, updated_count, failed_count, failed_items, results, success",
 	// Credit Memos
 	"magento_list_credit_memos":  "items, total_count",
 	"magento_get_credit_memo":    "entity_id, order_id, grand_total, items",
@@ -91,7 +96,22 @@ var paramRelated = map[string]relatedMeta{
 	"source_code":   {tool: "magento_list_inventory_sources", field: "items[0].source_code"},
 }
 
+// toolParamRelated overrides the shared mapping for one parameter of one tool,
+// where the generic producer would send the agent to the wrong value.
+var toolParamRelated = map[string]map[string]relatedMeta{
+	"magento_bulk_update_price": {
+		"skus": {tool: "magento_list_products", field: "items[].sku"},
+	},
+	"magento_create_sales_rule": {
+		"condition_sku_list": {tool: "magento_list_products", field: "items[].sku"},
+	},
+	"magento_update_sales_rule": {
+		"condition_sku_list": {tool: "magento_list_products", field: "items[].sku"},
+	},
+}
+
 func annotateRelated(toolName string, props map[string]interface{}) {
+	overrides := toolParamRelated[toolName]
 	for k, v := range props {
 		propMap, ok := v.(map[string]interface{})
 		if !ok {
@@ -100,7 +120,12 @@ func annotateRelated(toolName string, props map[string]interface{}) {
 		if k == "sku" && toolName == "magento_create_product" {
 			continue
 		}
-		if rel, found := paramRelated[k]; found {
+		rel, hasOverride := overrides[k]
+		found := hasOverride
+		if !found {
+			rel, found = paramRelated[k]
+		}
+		if found {
 			propMap["x-datumbridge-related-tool"] = rel.tool
 			propMap["x-datumbridge-output-field"] = rel.field
 		}

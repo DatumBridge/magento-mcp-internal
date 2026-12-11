@@ -19,16 +19,17 @@ func clearToolFilterEnv(t *testing.T) {
 func TestRegisterFullScopeByDefault(t *testing.T) {
 	clearToolFilterEnv(t)
 	descs, handlers := tools.Register()
-	if len(descs) != 49 {
-		t.Fatalf("expected full tool scope (49 tools), got %d", len(descs))
+	if len(descs) != 54 {
+		t.Fatalf("expected full tool scope (54 tools), got %d", len(descs))
 	}
 
 	wantedTools := []string{
-		// Products (11)
+		// Products (13)
 		"magento_list_products", "magento_get_product", "magento_create_product",
 		"magento_update_product", "magento_delete_product", "magento_list_product_types",
 		"magento_get_product_import_template", "magento_import_create_products", "magento_import_update_products",
 		"magento_get_media_import_status", "magento_get_related_products",
+		"magento_set_special_price", "magento_bulk_update_price",
 		// Orders (6)
 		"magento_list_orders", "magento_get_order", "magento_add_order_comment",
 		"magento_cancel_order", "magento_hold_order", "magento_verify_and_get_order",
@@ -45,8 +46,9 @@ func TestRegisterFullScopeByDefault(t *testing.T) {
 		"magento_list_invoices", "magento_get_invoice", "magento_create_shipment",
 		// Store (2)
 		"magento_list_store_views", "magento_list_store_configs",
-		// Promotions & Sales Rules (3)
+		// Promotions & Sales Rules (6)
 		"magento_list_sales_rules", "magento_get_sales_rule", "magento_delete_coupon",
+		"magento_create_sales_rule", "magento_update_sales_rule", "magento_generate_coupons",
 		// Credit Memos / Refunds (3)
 		"magento_list_credit_memos", "magento_get_credit_memo", "magento_create_credit_memo",
 		// CMS (4)
