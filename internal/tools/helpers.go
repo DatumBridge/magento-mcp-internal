@@ -282,6 +282,78 @@ func stringSliceArg(m map[string]interface{}, keys ...string) []string {
 	return result
 }
 
+// mergeProps combines several property maps into one, used to compose a
+// tool's own fields with a shared group of fields (e.g. conditionProps()).
+func mergeProps(groups ...map[string]interface{}) map[string]interface{} {
+	out := map[string]interface{}{}
+	for _, g := range groups {
+		for k, v := range g {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// intSliceArg parses an array-of-integer argument (JSON numbers arrive as
+// float64) or a comma-separated string/strings into a deduplicated []int.
+// Used for fields Magento's REST API types as int[] (e.g. website_ids,
+// customer_group_ids, category IDs), unlike stringSliceArg's []string.
+func intSliceArg(m map[string]interface{}, keys ...string) []int {
+	var rawItems []string
+	for _, key := range keys {
+		val, ok := m[key]
+		if !ok || val == nil {
+			continue
+		}
+		switch v := val.(type) {
+		case []interface{}:
+			for _, item := range v {
+				if s := strings.TrimSpace(fmt.Sprint(item)); s != "" {
+					rawItems = append(rawItems, s)
+				}
+			}
+		case []string:
+			for _, s := range v {
+				if trimmed := strings.TrimSpace(s); trimmed != "" {
+					rawItems = append(rawItems, trimmed)
+				}
+			}
+		case []int:
+			for _, i := range v {
+				rawItems = append(rawItems, strconv.Itoa(i))
+			}
+		case string:
+			if trimmed := strings.TrimSpace(v); trimmed != "" {
+				rawItems = append(rawItems, trimmed)
+			}
+		}
+		if len(rawItems) > 0 {
+			break
+		}
+	}
+
+	var result []int
+	seen := make(map[int]bool)
+	for _, item := range rawItems {
+		for _, part := range strings.Split(item, ",") {
+			s := strings.TrimSpace(part)
+			if s == "" {
+				continue
+			}
+			f, err := strconv.ParseFloat(s, 64)
+			if err != nil {
+				continue
+			}
+			n := int(f)
+			if !seen[n] {
+				seen[n] = true
+				result = append(result, n)
+			}
+		}
+	}
+	return result
+}
+
 func (fb *filterBuilder) add(field, value, conditionType string) {
 	if strings.TrimSpace(value) == "" {
 		return

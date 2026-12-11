@@ -44,10 +44,13 @@ var allTools = []string{
 	// Store (2)
 	"magento_list_store_views",
 	"magento_list_store_configs",
-	// Promotions & Sales Rules (3)
+	// Promotions & Sales Rules (6)
 	"magento_list_sales_rules",
 	"magento_get_sales_rule",
 	"magento_delete_coupon",
+	"magento_create_sales_rule",
+	"magento_update_sales_rule",
+	"magento_generate_coupons",
 	// Credit Memos / Refunds (3)
 	"magento_list_credit_memos",
 	"magento_get_credit_memo",
@@ -64,6 +67,9 @@ var allTools = []string{
 	"magento_create_empty_cart",
 	"magento_get_cart",
 	"magento_add_cart_item",
+	// Products: pricing (2)
+	"magento_set_special_price",
+	"magento_bulk_update_price",
 }
 
 func TestMarkdown_AllToolsExist(t *testing.T) {

@@ -23,15 +23,15 @@ Go 1.23, matching the platform standard established in `doc/MCP_TOOL_REFERENCE_A
 
 ## Tools
 
-49 tools across 12 categories:
-1. **Products** (`internal/tools/product_tools.go`, `import_product_tools.go`, `import_template_tool.go`): 11 tools (includes CRUD, related products, plus bulk template, create, update from CSV/XLSX, media import status)
+54 tools across 12 categories:
+1. **Products** (`internal/tools/product_tools.go`, `import_product_tools.go`, `import_template_tool.go`): 13 tools (includes CRUD, related products, bulk template, create, update from CSV/XLSX, media import status, special price, bulk price update)
 2. **Orders** (`internal/tools/order_tools.go`): 6 tools
 3. **Customers** (`internal/tools/customer_tools.go`): 4 tools
 4. **Inventory & MSI** (`internal/tools/inventory_tools.go`): 4 tools
 5. **Categories** (`internal/tools/category_tools.go`): 4 tools
 6. **Invoices & Shipments** (`internal/tools/invoice_shipment_tools.go`): 3 tools
 7. **Store Config** (`internal/tools/store_tools.go`): 2 tools
-8. **Promotions & Coupons** (`internal/tools/promotion_tools.go`): 3 tools
+8. **Promotions & Coupons** (`internal/tools/promotion_tools.go`): 6 tools (list/get/delete coupon, create/update sales rule, generate coupons)
 9. **Credit Memos / Refunds** (`internal/tools/creditmemo_tools.go`): 3 tools
 10. **CMS Pages & Blocks** (`internal/tools/cms_tools.go`): 4 tools
 11. **Product Media** (`internal/tools/product_media_tools.go`): 2 tools
