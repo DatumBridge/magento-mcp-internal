@@ -1,0 +1,13 @@
+version: 2
+kind: web
+build:
+  dockerfile: Dockerfile
+app:
+  port: 8014
+  health: /health
+  env:
+    MAGENTO_MCP_PORT: "8014"
+    MAGENTO_MCP_ALLOWED_ORIGINS: "*"
+    LOG_LEVEL: INFO
+resources:
+  memory: 128m

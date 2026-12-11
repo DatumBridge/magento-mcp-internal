@@ -12,9 +12,9 @@
 
 ## Tool visibility
 
-Full scope by default (27 tools). `MAGENTO_TOOLS=tool1,tool2` narrows to an explicit allowlist.
+Full scope by default (32 tools). `MAGENTO_TOOLS=tool1,tool2` narrows to an explicit allowlist.
 
-## Tools (27)
+## Tools (32)
 
 | Name | Group | Method | Endpoint |
 |---|---|---|---|
@@ -24,6 +24,8 @@ Full scope by default (27 tools). `MAGENTO_TOOLS=tool1,tool2` narrows to an expl
 | `magento_update_product` | products | PUT | `/products/{sku}` |
 | `magento_delete_product` | products | DELETE | `/products/{sku}` |
 | `magento_list_product_types` | products | GET | `/products/types` |
+| `magento_set_special_price` | products | GET+PUT | `/products/{sku}` |
+| `magento_bulk_update_price` | products | GET+PUT | `/products/{sku}` |
 | `magento_list_orders` | orders | GET | `/orders` |
 | `magento_get_order` | orders | GET | `/orders/{id}` |
 | `magento_add_order_comment` | orders | POST | `/orders/{id}/comments` |
@@ -45,3 +47,6 @@ Full scope by default (27 tools). `MAGENTO_TOOLS=tool1,tool2` narrows to an expl
 | `magento_create_shipment` | invoices_shipments | POST | `/order/{orderId}/ship` |
 | `magento_list_store_views` | store | GET | `/store/storeViews` |
 | `magento_list_store_configs` | store | GET | `/store/storeConfigs` |
+| `magento_create_sales_rule` | promotions | POST | `/salesRules` |
+| `magento_update_sales_rule` | promotions | PUT | `/salesRules/{id}` |
+| `magento_generate_coupons` | promotions | POST | `/coupons/generate` |
